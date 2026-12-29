@@ -55,6 +55,16 @@ public class VaultServiceRolesInstallerTests {
 
   @Test
   void testTimeoutStopsRemainingRequests() throws Exception {
+    assertInstallStops(TimeoutException.class);
+  }
+
+  @Test
+  void testInterruptStopsRemainingRequests() throws Exception {
+    Thread.currentThread().interrupt();
+    assertInstallStops(InterruptedException.class);
+  }
+
+  private void assertInstallStops(Class<? extends Exception> cause) throws Exception {
     final var installer =
         VaultServiceRolesInstaller.builder()
             .vaultAddress("http://localhost:" + server.getAddress().getPort())
@@ -74,9 +84,10 @@ public class VaultServiceRolesInstallerTests {
             .build();
 
     final var ex = assertThrows(RuntimeException.class, installer::install);
-    assertInstanceOf(TimeoutException.class, ex.getCause());
+    assertInstanceOf(cause, ex.getCause());
 
-    // key request completes after the timeout; role requests must not be sent
+    // key request completes after install() has failed; role requests must not be sent
+    Thread.interrupted(); // clear the flag, or sleep fails
     Thread.sleep(1000);
     assertEquals(0, roleRequests.get());
   }
