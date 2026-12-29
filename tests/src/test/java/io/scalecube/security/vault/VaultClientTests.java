@@ -181,6 +181,18 @@ public class VaultClientTests {
     assertInstanceOf(HttpTimeoutException.class, ex.getCause());
   }
 
+  @Test
+  void testStalledResponseBodyTimesOut() {
+    server.createContext("/v1/a", httpCall -> httpCall.sendResponseHeaders(200, 100)); // no body
+
+    final var ex =
+        assertThrows(
+            ExecutionException.class,
+            () -> newClient(address()).get("t", "a").get(3, TimeUnit.SECONDS));
+
+    assertInstanceOf(HttpTimeoutException.class, ex.getCause());
+  }
+
   private VaultClient newClient(String address) {
     return new VaultClient(
         address, VaultClient.newHttpClient(Duration.ofSeconds(1)), Duration.ofSeconds(1));

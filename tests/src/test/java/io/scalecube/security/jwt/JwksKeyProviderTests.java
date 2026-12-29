@@ -140,6 +140,14 @@ public class JwksKeyProviderTests {
   }
 
   @Test
+  void testStalledResponseBodyIsUnavailable() {
+    server.removeContext("/jwks");
+    server.createContext("/jwks", httpCall -> httpCall.sendResponseHeaders(200, 100)); // no body
+
+    assertInstanceOf(JwtUnavailableException.class, resolveError(newResolver(), newToken("kid-1")));
+  }
+
+  @Test
   void testNonRsaKeyIsIgnored() {
     jwks.set(jwks("{\"kid\":\"kid-1\",\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"x\",\"y\":\"y\"}"));
 
