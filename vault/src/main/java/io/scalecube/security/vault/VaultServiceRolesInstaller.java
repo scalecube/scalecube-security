@@ -143,13 +143,13 @@ public class VaultServiceRolesInstaller {
     } catch (ExecutionException e) {
       throw new RuntimeException("Failed to install service roles", e.getCause());
     } catch (TimeoutException e) {
-      // Remaining requests are not sent; an in-flight one is bounded by requestTimeout
-      cancelled.set(true);
-      installation.cancel(true);
       throw new RuntimeException("Failed to install service roles, timeout", e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new RuntimeException("Interrupted while installing service roles", e);
+    } finally {
+      // Remaining requests are not sent; an in-flight one is bounded by requestTimeout
+      cancelled.set(true);
     }
   }
 
