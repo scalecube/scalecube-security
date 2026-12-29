@@ -41,7 +41,7 @@ configured, `iss` and `aud`. On success it returns the token header and claims a
   carry a per-role `aud` (the role's client id), and their `iss` is derived from Vault's
   `api_addr`, so the verifier often cannot know them in advance.
 - Verification runs on the `executor` set in the builder (default `ForkJoinPool.commonPool()`).
-  It blocks only while the JWKS is being fetched.
+  It blocks only while the JWKS is being fetched. Under heavy load, set a dedicated `executor`.
 
 ### Key caching
 

@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,7 @@ public class JwksKeyProviderTests {
   private final KeyPair keyPair = newKeyPair();
   private final AtomicInteger fetchCount = new AtomicInteger();
   private final AtomicInteger status = new AtomicInteger(200);
+  private final AtomicInteger delayMillis = new AtomicInteger();
   private final AtomicReference<String> jwks = new AtomicReference<>();
   private HttpServer server;
 
@@ -44,6 +46,11 @@ public class JwksKeyProviderTests {
         "/jwks",
         httpCall -> {
           fetchCount.incrementAndGet();
+          try {
+            Thread.sleep(delayMillis.get());
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
           final var body = jwks.get().getBytes(StandardCharsets.UTF_8);
           httpCall.sendResponseHeaders(status.get(), body.length);
           try (var os = httpCall.getResponseBody()) {
@@ -75,6 +82,21 @@ public class JwksKeyProviderTests {
       assertInstanceOf(JwtUnavailableException.class, cause);
     }
 
+    assertEquals(1, fetchCount.get());
+  }
+
+  @Test
+  void testCallersWaitingForSlowFetchDoNotRefetch() {
+    delayMillis.set(500); // longer than minRefreshInterval
+    final var resolver = newResolver(Duration.ofMillis(200));
+    final var token = newToken("unknown");
+
+    final var results = Stream.generate(() -> resolver.resolveToken(token)).limit(4).toList();
+
+    for (var result : results) {
+      final var ex = assertThrows(ExecutionException.class, () -> result.get(5, TimeUnit.SECONDS));
+      assertInstanceOf(JwtUnavailableException.class, ex.getCause());
+    }
     assertEquals(1, fetchCount.get());
   }
 
@@ -113,6 +135,14 @@ public class JwksKeyProviderTests {
   @Test
   void testConnectionRefusedIsUnavailable() {
     server.stop(0);
+
+    assertInstanceOf(JwtUnavailableException.class, resolveError(newResolver(), newToken("kid-1")));
+  }
+
+  @Test
+  void testStalledResponseBodyIsUnavailable() {
+    server.removeContext("/jwks");
+    server.createContext("/jwks", httpCall -> httpCall.sendResponseHeaders(200, 100)); // no body
 
     assertInstanceOf(JwtUnavailableException.class, resolveError(newResolver(), newToken("kid-1")));
   }
