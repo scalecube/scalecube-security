@@ -50,7 +50,6 @@ public class JwksKeyProvider {
   private final ReentrantLock refreshLock = new ReentrantLock();
   private volatile KeySet keySet = new KeySet(Map.of(), Long.MIN_VALUE);
   private long lastRefreshTime;
-  private boolean refreshed;
 
   private JwksKeyProvider(Builder builder) {
     this.jwksUri = Objects.requireNonNull(builder.jwksUri, "jwksUri");
@@ -111,15 +110,13 @@ public class JwksKeyProvider {
       return staleKey; // refreshed by another thread meanwhile
     }
 
-    if (refreshed && now - lastRefreshTime < minRefreshInterval) {
+    if (now - lastRefreshTime < minRefreshInterval) {
       if (staleKey != null) {
         return staleKey;
       }
       throw new JwtUnavailableException("Cannot find key by kid: " + kid);
     }
 
-    refreshed = true;
-    lastRefreshTime = now;
     try {
       current = new KeySet(fetchKeys(), now + keyTtl);
       keySet = current;
@@ -129,6 +126,8 @@ public class JwksKeyProvider {
         return staleKey;
       }
       throw ex;
+    } finally {
+      lastRefreshTime = System.currentTimeMillis();
     }
 
     final var key = current.keys().get(kid);
