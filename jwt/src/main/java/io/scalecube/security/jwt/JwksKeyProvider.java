@@ -7,10 +7,12 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigInteger;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.security.Key;
 import java.security.KeyFactory;
@@ -21,9 +23,6 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -139,23 +138,27 @@ public class JwksKeyProvider {
   }
 
   private Map<String, Key> fetchKeys() {
-    final var responseFuture =
-        httpClient.sendAsync(
-            HttpRequest.newBuilder(jwksUri).GET().build(), BodyHandlers.ofByteArray());
+    final HttpResponse<InputStream> httpResponse;
     try {
-      final var response = responseFuture.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
-      if (response.statusCode() != 200) {
-        throw new JwtUnavailableException(
-            "Failed to retrieve jwk keys, status: " + response.statusCode());
-      }
-      return toKeys(OBJECT_MAPPER.readValue(response.body(), JwkInfoList.class));
-    } catch (IOException | ExecutionException | TimeoutException e) {
+      httpResponse =
+          httpClient.send(
+              HttpRequest.newBuilder(jwksUri).GET().timeout(requestTimeout).build(),
+              BodyHandlers.ofInputStream());
+    } catch (IOException e) {
       throw new JwtUnavailableException("Failed to retrieve jwk keys", e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new JwtTokenException("Interrupted while retrieving jwk keys", e);
-    } finally {
-      responseFuture.cancel(true); // closes the connection, no-op if completed
+    }
+
+    try (var body = httpResponse.body()) {
+      final var statusCode = httpResponse.statusCode();
+      if (statusCode != 200) {
+        throw new JwtUnavailableException("Failed to retrieve jwk keys, status: " + statusCode);
+      }
+      return toKeys(OBJECT_MAPPER.readValue(body, JwkInfoList.class));
+    } catch (IOException e) {
+      throw new JwtUnavailableException("Failed to read jwk keys", e);
     }
   }
 

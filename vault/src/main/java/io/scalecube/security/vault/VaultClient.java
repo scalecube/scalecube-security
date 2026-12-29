@@ -13,15 +13,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
-import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * Minimal client of the Vault HTTP API (https://developer.hashicorp.com/vault/api-docs), covering
@@ -89,26 +86,16 @@ class VaultClient {
 
   private HttpRequest.Builder newRequest(String vaultToken, String... pathSegments) {
     return HttpRequest.newBuilder(URI.create(baseUri + toPath(pathSegments)))
+        .timeout(requestTimeout)
         .header(VAULT_TOKEN_HEADER, Objects.requireNonNull(vaultToken, "vaultToken"))
         .header(VAULT_REQUEST_HEADER, "true");
   }
 
   private CompletableFuture<JsonNode> send(HttpRequest request) {
     final var description = request.method() + " " + request.uri().getRawPath();
-    final var responseFuture =
-        httpClient.sendAsync(request, BodyHandlers.ofString(StandardCharsets.UTF_8));
-    // Not HttpRequest.timeout(): it may not cover the response body
-    return responseFuture
-        .thenApply(response -> toJson(response, description))
-        .orTimeout(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
-        .exceptionallyCompose(
-            ex -> {
-              responseFuture.cancel(true); // closes the connection, no-op if completed
-              return CompletableFuture.failedFuture(
-                  ex instanceof TimeoutException
-                      ? new HttpTimeoutException("Vault request timed out: " + description)
-                      : ex);
-            });
+    return httpClient
+        .sendAsync(request, BodyHandlers.ofString(StandardCharsets.UTF_8))
+        .thenApply(response -> toJson(response, description));
   }
 
   private static JsonNode toJson(HttpResponse<String> response, String request) {
