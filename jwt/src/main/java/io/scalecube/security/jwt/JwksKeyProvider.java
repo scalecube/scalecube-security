@@ -140,16 +140,11 @@ public class JwksKeyProvider {
   }
 
   private Map<String, Key> fetchKeys() {
-    // Not sendAsync(): it needs a free common pool thread to complete, and callers waiting for the
-    // keys may occupy them all
+    // sendAsync() needs a free common pool thread, but waiting callers may occupy them all
+    final var request = HttpRequest.newBuilder(jwksUri).GET().build();
     final var responseFuture =
-        new FutureTask<>(
-            () ->
-                httpClient.send(
-                    HttpRequest.newBuilder(jwksUri).GET().build(), BodyHandlers.ofByteArray()));
-    final var thread = new Thread(responseFuture, "jwks-fetch");
-    thread.setDaemon(true);
-    thread.start();
+        new FutureTask<>(() -> httpClient.send(request, BodyHandlers.ofByteArray()));
+    new Thread(responseFuture, "jwks-fetch").start();
     try {
       final var response = responseFuture.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
       if (response.statusCode() != 200) {
