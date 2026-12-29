@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
@@ -139,9 +140,16 @@ public class JwksKeyProvider {
   }
 
   private Map<String, Key> fetchKeys() {
+    // Not sendAsync(): it needs a free common pool thread to complete, and callers waiting for the
+    // keys may occupy them all
     final var responseFuture =
-        httpClient.sendAsync(
-            HttpRequest.newBuilder(jwksUri).GET().build(), BodyHandlers.ofByteArray());
+        new FutureTask<>(
+            () ->
+                httpClient.send(
+                    HttpRequest.newBuilder(jwksUri).GET().build(), BodyHandlers.ofByteArray()));
+    final var thread = new Thread(responseFuture, "jwks-fetch");
+    thread.setDaemon(true);
+    thread.start();
     try {
       final var response = responseFuture.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
       if (response.statusCode() != 200) {

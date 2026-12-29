@@ -101,6 +101,21 @@ public class JwksKeyProviderTests {
   }
 
   @Test
+  void testFetchCompletesWhenCallersOccupyCommonPool() throws Exception {
+    delayMillis.set(200); // let the callers fill the pool
+    final var resolver = newResolver();
+    final var token = newToken("kid-1");
+    final var callers = 2 * Runtime.getRuntime().availableProcessors();
+
+    final var results = Stream.generate(() -> resolver.resolveToken(token)).limit(callers).toList();
+
+    for (var result : results) {
+      assertNotNull(result.get(3, TimeUnit.SECONDS));
+    }
+    assertEquals(1, fetchCount.get());
+  }
+
+  @Test
   void testKnownKeyDoesNotRefetch() throws Exception {
     final var resolver = newResolver();
 
